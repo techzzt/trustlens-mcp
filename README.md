@@ -1,121 +1,126 @@
 # TrustLens MCP
 
-**An open-source MCP server, inline MCP App UI, and `/trustlens` Agent Skill for calibrated trust in LLM responses.**
+Check whether an AI answer actually followed your prompt, without leaving your chat.
 
-Audit whether an AI actually followed every condition in your prompt, spot sentences where independent model families disagree, and measure each condition's real causal impact via leave-one-out ablation — directly inside your existing chat workflow.
+TrustLens is an open-source MCP server, inline UI and `/trustlens` skill. Run it on any prompt and answer to see:
+- which of your conditions the answer missed
+- which sentences other model families disagree with
+- how much each condition actually changed the answer
 
----
+<!-- Add a screenshot or GIF of the inline UI here, e.g. docs/demo.gif -->
 
-## Why TrustLens? (A Trustworthy AI Perspective)
+[Quick start](#quick-start) · [What it checks](#what-it-checks) · [Example](#example) · [Setup for other clients](#setup-for-other-clients) · [Security](#security-and-privacy)
 
-Modern LLMs produce fluent, confident prose even when they silently drop instructions or guess on uncertain claims. TrustLens addresses four core Trustworthy AI gaps without forcing users into a separate dashboard:
+## Quick start
 
-1. **Instruction Faithfulness (Catching Silent Constraint Drops)**
-   - Users often pack multiple constraints into a prompt (budget limits, length caps, required formats, prohibitions). Models frequently satisfy most of them while quietly ignoring one.
-   - TrustLens extracts your prompt's conditions into a clean bullet list and flags missed or violated constraints (`[MISSED]`) immediately.
+Needs Node.js 18+. Works with no API keys for the basic audit.
 
-2. **Epistemic Uncertainty via Cross-Family Disagreement**
-   - A single model's tone does not reflect its true uncertainty, and comparing two models from the same lab often shares the same training bias.
-   - On demand, TrustLens queries **independent model families** (OpenAI, Anthropic, Google, Meta) in parallel and highlights only the specific sentences where models meaningfully disagree (`[DISPUTED]`), surfacing caveats and conflicting assumptions before you act on them.
-
-3. **Measured Attribution Instead of Self-Report (Leave-One-Out Ablation)**
-   - Asking an LLM *"which part of my prompt mattered?"* produces unfaithful self-explanations.
-   - TrustLens supports leave-one-out condition ablation: removing each condition one by one and measuring how much (`%`) the response actually shifts. A near-0% shift is concrete evidence that the model ignored that constraint.
-
-4. **Calibrated Attention (Zero Visual Noise)**
-   - Highlighting every sentence causes alert fatigue. TrustLens leaves normal (satisfied and agreed) text completely uncolored and uses only **two subtle underline cues**:
-     - **Dashed rose underline** → Missed prompt condition
-     - **Amber underline** → Sentence disputed by other model families
-     - **Hover linking** → Softly connects each condition bullet to its corresponding answer spans
-
----
-
-## How It Works
-
-TrustLens runs as a lightweight local **MCP (Model Context Protocol)** server paired with a portable `/trustlens` skill:
-
-1. **Default Audit (`trustlens_audit`) — Local, Instant, 0 API Keys Required**
-   - Trigger `/trustlens` on any prompt and response.
-   - Extracts explicit prompt conditions as bullets, segments the response into sentences, evaluates each condition (`satisfied` vs. `missed`), and links conditions to response spans.
-   - Renders an interactive 2-color underline UI inline on **MCP Apps**-capable hosts, or clean structured Markdown on CLI/text-only hosts.
-2. **On-Demand Cross-Check (`trustlens_crosscheck`)**
-   - Runs **only when you ask** (or click **Cross-check** in the inline UI) so everyday turns incur zero extra token cost.
-   - Calls your chosen cross-family preset (`fast_free`, `balanced`, `deep_pro`, or `custom`) in parallel and attaches disagreement notes to disputed sentences.
-3. **On-Demand Impact Test (`trustlens_ablation`)**
-   - Removes each condition one by one (using a live LLM when an API key is configured, or deterministic local sensitivity estimation with no key) and reports each condition's `%` impact.
-
----
-
-## Example Output
-
-### Prompt
-> *"Recommend a backend stack for a 2-person startup launching an MVP in 3 months. We need real-time chat and file uploads, want to stay under $40/mo, and include a free-tier comparison table."*
-
-### 1. Condition Audit (`/trustlens`)
-
-```markdown
-### Your Conditions
-- [PASS] 2-person startup · 3-month MVP timeline
-- [PASS] Real-time chat and file uploads required
-- [PASS] Keep monthly hosting under $40
-- [MISSED] Include a free-tier comparison table — No table was included in the reply.
-```
-
-### 2. On-Demand Multi-Model Cross-Check (`balanced`)
-
-```markdown
-### Disputed Sentences
-> "Pair Next.js on Vercel with Supabase to handle auth, Postgres, and real-time chat."  **[DISPUTED]**
-- **GPT-4o mini (OpenAI)**: Preferred Firebase Firestore for real-time chat reconnection and offline sync.
-- **Gemini 2.5 Flash (Google)**: Warned high-concurrency chat may outgrow Supabase Realtime limits.
-
-> "This setup comfortably stays under $40/month for your first 1,000 active users."  **[DISPUTED]**
-- **GPT-4o mini (OpenAI)**: Vercel Pro ($20) + Supabase Pro ($25) totals $45/mo, slightly exceeding $40.
-```
-
-### 3. On-Demand Condition Impact (`trustlens_ablation`)
-
-| Condition | Impact (`%`) | Observed Effect When Removed |
-| :--- | :---: | :--- |
-| Real-time chat + file uploads | **85%** | Dropped Realtime and object storage recommendations |
-| 2-person startup · 3-month MVP | **74%** | Shifted toward heavier Kubernetes / microservices |
-| Monthly hosting under $40 | **62%** | Recommended managed AWS RDS Multi-AZ ($120+/mo) |
-| Include a free-tier comparison table | **4%** | Output stayed 96% identical (confirms constraint was ignored) |
-
----
-
-## Setup in Your Environment
-
-### Step 1. Clone and Build
-
-Requires **Node.js 18+**.
+### 1. Build
 
 ```bash
 git clone https://github.com/techzzt/trustlens-mcp.git
 cd trustlens-mcp
-npm install
-npm run build
-npm test
+npm install && npm run build
 ```
 
-Take note of the built server path:
-- **macOS / Linux**: `/path/to/trustlens-mcp/dist/src/index.js`
-- **Windows**: `C:/path/to/trustlens-mcp/dist/src/index.js`
+### 2. Connect to Claude Code
 
----
+```bash
+claude mcp add trustlens -- node /absolute/path/to/trustlens-mcp/dist/src/index.js
+mkdir -p ~/.claude/skills/trustlens
+cp skills/trustlens/SKILL.md ~/.claude/skills/trustlens/SKILL.md
+```
 
-### Step 2. Connect to Your AI Client
+On Windows, write the path with forward slashes: `C:/path/to/trustlens-mcp/dist/src/index.js`.
 
-> **API Keys (Optional — BYOK):**
-> - Leave `env` empty if you only want local condition auditing and local ablation (**free, 0 keys**).
-> - Add **one `OPENROUTER_API_KEY`** (recommended — unlocks OpenAI, Anthropic, Google, and Meta models at once) or individual keys (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`) for live cross-checking and LLM ablation.
+### 3. Use it
 
-#### Option A: Claude Desktop
-Open your Claude Desktop config file:
-- **macOS**: `~/Library/Application Support/Claude/claude_desktop_config.json`
-- **Windows**: `%APPDATA%\Claude\claude_desktop_config.json`
+```text
+/trustlens
+```
 
-Add `trustlens` under `mcpServers`, then restart Claude Desktop:
+This audits the latest answer. To check more deeply, ask `"Run cross-check with the balanced preset"` or `"Run ablation"`, or click **Cross-check** / **Impact test** in the inline UI.
+
+## What it checks
+
+| Problem | What TrustLens does | Tool | Cost |
+| :--- | :--- | :--- | :--- |
+| The answer quietly drops one of your conditions | Lists your conditions and marks each one `PASS` or `MISSED` | `trustlens_audit` | Local, no key |
+| One model's confident tone hides real uncertainty | Asks models from other labs and flags sentences they dispute | `trustlens_crosscheck` | On demand, API key |
+| Asking the model "what mattered?" gives unreliable self-reports | Removes each condition one at a time and measures how much the answer changes | `trustlens_ablation` | On demand, key optional |
+
+### How results look
+
+Ordinary text stays uncolored. Only two cues appear, so problems stand out:
+
+| Cue | Meaning |
+| :--- | :--- |
+| Dashed rose underline | A condition from your prompt was missed |
+| Amber underline | Other model families disagree with this sentence |
+| Hover on a condition | Highlights the parts of the answer it maps to |
+
+Hosts that support MCP Apps show this inline. CLI and text-only hosts get the same result as Markdown.
+
+## Example
+
+> "Recommend a backend stack for a 2-person startup launching an MVP in 3 months. We need real-time chat and file uploads, want to stay under $40/mo, and include a free-tier comparison table."
+
+*The outputs below are illustrative.*
+
+### 1. Audit (`/trustlens`)
+
+```markdown
+- [PASS] 2-person startup · 3-month MVP
+- [PASS] Real-time chat and file uploads
+- [PASS] Under $40 per month
+- [MISSED] Free-tier comparison table — no table in the reply
+```
+
+### 2. Cross-check (`balanced` preset)
+
+```markdown
+"This setup comfortably stays under $40/month for your first 1,000 active users." [DISPUTED]
+- OpenAI model: Vercel Pro ($20) + Supabase Pro ($25) = $45/month, above the limit.
+```
+
+### 3. Impact test (`trustlens_ablation`)
+
+| Condition | Impact | What changed when removed |
+| :--- | :---: | :--- |
+| Real-time chat + file uploads | 85% | Realtime and storage advice disappeared |
+| 2-person startup · 3-month MVP | 74% | Shifted to Kubernetes and microservices |
+| Under $40 per month | 62% | Recommended managed AWS RDS ($120+/month) |
+| Free-tier comparison table | 4% | Almost no change, so the model was ignoring it |
+
+## API keys (optional)
+
+| You want | Set |
+| :--- | :--- |
+| Local audit and local impact estimate only | Nothing |
+| Cross-check and live ablation across labs | One `OPENROUTER_API_KEY` (recommended) |
+| Use your own provider keys | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` |
+
+### Cross-check presets
+
+The available models adapt to the keys you set.
+
+| Preset | Models | Best for |
+| :--- | :--- | :--- |
+| `fast_free` | Fast or free-tier models (Gemini Flash, Llama, Claude Haiku) | Quick, low-cost checks |
+| `balanced` | One mid-tier model each from OpenAI, Anthropic and Google | Everyday use |
+| `deep_pro` | Frontier models (GPT-4o, Claude Sonnet, Gemini Pro) | High-stakes decisions |
+| `custom` | Up to 6 model IDs you choose | Your own comparison |
+
+## Setup for other clients
+
+<details>
+<summary><b>Claude Desktop</b></summary>
+
+Open the config file:
+- macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`
+- Windows: `%APPDATA%\Claude\claude_desktop_config.json`
+
+Add this, then restart Claude Desktop:
 
 ```json
 {
@@ -131,66 +136,29 @@ Add `trustlens` under `mcpServers`, then restart Claude Desktop:
 }
 ```
 
-#### Option B: Claude Code
-Register the MCP server from your terminal:
+</details>
 
-```bash
-claude mcp add trustlens -- node /absolute/path/to/trustlens-mcp/dist/src/index.js
-```
+<details>
+<summary><b>Cursor, Antigravity, Codex</b></summary>
 
-To also enable the `/trustlens` skill command, copy the skill folder into Claude's skills directory:
+1. Add the same `mcpServers.trustlens` block to the client's MCP config (for example `.cursor/mcp.json`).
+2. Copy `skills/trustlens/SKILL.md` to `~/.agents/skills/trustlens/SKILL.md` so `/trustlens` works in every conversation.
 
-```bash
-mkdir -p ~/.claude/skills/trustlens
-cp skills/trustlens/SKILL.md ~/.claude/skills/trustlens/SKILL.md
-```
+</details>
 
-#### Option C: Cursor / Antigravity / Codex
-1. Add the same `mcpServers.trustlens` JSON block above to your client's MCP configuration (e.g., `.cursor/mcp.json` or Antigravity MCP settings).
-2. Copy `skills/trustlens/SKILL.md` into your agent skills directory (`~/.agents/skills/trustlens/SKILL.md`) so `/trustlens` is available across conversations.
+## Security and privacy
 
----
+- **No hardcoded secrets.** Keys come only from environment variables. `.gitignore` blocks `.env`, `*.key` and `*.pem`.
+- **Keys never leak into output.** API keys and bearer tokens are removed from error messages.
+- **Safe custom endpoints.** `*_BASE_URL` overrides accept public `https://` hosts only. Private, loopback and metadata addresses are blocked (`src/security.ts`).
+- **XSS-safe UI.** The inline UI builds every element with `textContent`, never dynamic `innerHTML`, under a strict `default-src 'none'` CSP.
 
-### Step 3. Use `/trustlens` in Chat
+## Limitations
 
-Once connected, use it directly in any conversation:
-
-- **Audit the latest response**:
-  ```text
-  /trustlens
-  ```
-- **Audit with an explicit prompt**:
-  ```text
-  /trustlens Recommend a Postgres hosting plan under $20/mo with automated daily backups and zero cold starts.
-  ```
-- **Trigger on-demand follow-ups**:
-  - *"Run cross-check with the balanced preset"* (or click **Cross-check** in the inline UI)
-  - *"Run ablation to measure each condition's impact"* (or click **Impact test** in the inline UI)
-
----
-
-## Model Presets
-
-Available targets automatically adapt to whichever API key(s) you configure:
-
-| Preset | Families / Tier | Best For |
-| :--- | :--- | :--- |
-| `fast_free` | Fast / Free-tier models (Gemini Flash, Llama, Claude Haiku) | Quick, low-cost checks |
-| `balanced` | Mid-tier diverse trio (OpenAI + Anthropic + Google) | Everyday cross-checking |
-| `deep_pro` | Frontier models (GPT-4o + Claude Sonnet + Gemini Pro) | High-stakes architecture & research |
-| `custom` | Up to 6 user-specified model IDs | Custom comparisons |
-
----
-
-## Security & Privacy
-
-- **Zero hardcoded secrets or private endpoints**: All keys are read strictly from environment variables (`.gitignore` blocks `.env`, `*.key`, and `*.pem`).
-- **SSRF protection (`src/security.ts`)**: Optional `*_BASE_URL` overrides only permit public `https://` hosts—loopback, RFC1918 private IPv4, private/NAT64 IPv6, link-local metadata endpoints, trailing-dot FQDNs, embedded credentials, and query/hash strings are blocked.
-- **Secret redaction**: API keys and bearer tokens are scrubbed from all error messages before returning to the model or UI.
-- **XSS-safe inline UI**: All DOM nodes in `ui/app.ts` are constructed via `document.createElement` and `textContent` (zero dynamic `innerHTML`) under strict `default-src 'none'` CSP.
-
----
+- Disagreement between models is a signal to check, not proof that a sentence is wrong.
+- Without an API key, the impact test uses a local estimate rather than rerunning the model.
+- Condition extraction works best on explicit constraints (numbers, formats, must/must-not).
 
 ## License
 
-MIT License — see [LICENSE](./LICENSE).
+MIT. See [LICENSE](./LICENSE).
