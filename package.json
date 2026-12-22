@@ -1,0 +1,49 @@
+{
+  "name": "trustlens-mcp",
+  "version": "0.1.0",
+  "description": "MCP server, inline MCP App UI, and Agent Skill for prompt-condition auditing, multi-model cross-checking, and leave-one-out condition ablation.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/src/index.js",
+  "bin": {
+    "trustlens-mcp": "./dist/src/index.js"
+  },
+  "files": [
+    "dist",
+    "skills",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "build": "npm run build:server && npm run build:ui",
+    "build:server": "tsc -p tsconfig.build.json",
+    "build:ui": "node scripts/build-ui.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.ui.json --noEmit",
+    "test": "vitest run",
+    "start": "node dist/src/index.js"
+  },
+  "keywords": [
+    "mcp",
+    "mcp-app",
+    "model-context-protocol",
+    "llm-audit",
+    "hallucination",
+    "cross-check",
+    "ablation",
+    "agent-skill"
+  ],
+  "dependencies": {
+    "@modelcontextprotocol/ext-apps": "^2.2.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}
